@@ -119,10 +119,21 @@ class Parser
 
         foreach ($segments as $index => $segment) {
 
+            // バックスラッシュ (Windows のパス区切り) や NUL を含むセグメントは、
+            // 文書ルート外のファイルを指定できてしまうため受け付けない
+            if (strpbrk($segment, "\\\0") !== false) {
+                throw new NotFoundException(
+                    sprintf('The segment of Uri\'s path "%s" contains invalid characters in requestPath "%s".', $segment, $path));
+            }
+
             // セグメント内の . を展開
             $pos = strrpos($segment, '.');
             if ($pos !== false) {
-                $filename = $this->findFile($documentRoot . $translateDirectory, $segment);
+                // 拡張子付きで指定されたファイルは、読み込み対象の拡張子 (searchExtensions) の場合のみ読み込む
+                // (.env や composer.json などのスクリプト以外のファイルを読み込まないように)
+                $filename = (empty($searchExtensions) || in_array(substr($segment, $pos + 1), $searchExtensions, true))
+                    ? $this->findFile($documentRoot . $translateDirectory, $segment)
+                    : null;
                 if ($filename !== null) {
                     $scriptName .= '/' . $filename;
                     $fileSegmentIndex = $index;
@@ -291,6 +302,13 @@ class Parser
                 if (file_exists($path) && is_file($path)) {
                     return $filename . '.' . $extension;
                 }
+            }
+        }
+        // 拡張子が指定されている場合、拡張子の異なるファイル (.env など) や拡張子のないファイルは対象外とする
+        if (!empty($extensions)) {
+            $pos = strrpos($filename, '.');
+            if ($pos === false || !in_array(substr($filename, $pos + 1), $extensions, true)) {
+                return null;
             }
         }
         $path = $dir . '/' . $filename;
