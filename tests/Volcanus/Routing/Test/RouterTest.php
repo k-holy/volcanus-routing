@@ -8,6 +8,7 @@
 
 namespace Volcanus\Routing\Test;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Volcanus\Routing\Exception\InvalidParameterException;
 use Volcanus\Routing\Exception\NotFoundException;
@@ -601,6 +602,68 @@ class RouterTest extends TestCase
         $this->assertEquals($router->server('DOCUMENT_ROOT') . '/organizations/index.php', $router->includeFile());
         $this->assertEquals($router->server('DOCUMENT_ROOT') . '/organizations', $router->translateDirectory());
         $this->assertEquals('/organizations/index.php?foo=bar', $router->virtualUri());
+    }
+
+
+    #[DataProvider('provideNonScriptFiles')]
+    public function testRaiseNotFoundExceptionWhenRequestedFileIsNotScript(string $filename)
+    {
+        $this->expectException(NotFoundException::class);
+        file_put_contents($this->tempDir . DIRECTORY_SEPARATOR . $filename, 'SECRET');
+        $router = new Router([
+            'searchExtensions' => 'php',
+        ]);
+        $router->server('DOCUMENT_ROOT', $this->documentRoot);
+        $router->prepare('/temp/' . $filename);
+    }
+
+    public static function provideNonScriptFiles(): array
+    {
+        return [
+            ['.env'],
+            ['config.json'],
+            ['secret.txt'],
+            ['LICENSE'],
+        ];
+    }
+
+    public function testScriptWithSearchExtensionCanBeInclude()
+    {
+        file_put_contents($this->tempDir . DIRECTORY_SEPARATOR . 'page.html', 'HTML');
+        $router = new Router([
+            'searchExtensions' => 'php,html',
+        ]);
+        $router->server('DOCUMENT_ROOT', $this->documentRoot);
+        $router->prepare('/temp/page.html');
+        $this->assertEquals('/temp/page.html', $router->virtualUri());
+    }
+
+    public function testRaiseNotFoundExceptionWhenSegmentContainsBackslash()
+    {
+        $this->expectException(NotFoundException::class);
+        $router = new Router();
+        $router->server('DOCUMENT_ROOT', $this->documentRoot);
+        $router->prepare('/temp/..\\..\\index.php');
+    }
+
+    public function testRaiseNotFoundExceptionWhenSegmentContainsNullByte()
+    {
+        $this->expectException(NotFoundException::class);
+        $router = new Router();
+        $router->server('DOCUMENT_ROOT', $this->documentRoot);
+        $router->prepare("/index.php\0.txt");
+    }
+
+    public function testParentDirectoryCannotBeAccessed()
+    {
+        $documentRoot = $this->documentRoot . DIRECTORY_SEPARATOR . 'categories';
+        $router = new Router();
+        $router->server('DOCUMENT_ROOT', $documentRoot);
+        $router->prepare('/../../RouterTest.php');
+        // .. はドキュメントルートより上に遡らないため、ドキュメントルート内のスクリプトに解決される
+        $this->assertStringStartsWith($router->server('DOCUMENT_ROOT') . '/', $router->includeFile());
+        $this->assertEquals($router->server('DOCUMENT_ROOT') . '/%VAR%/index.php', $router->includeFile());
+        $this->assertEquals(['RouterTest.php'], $router->parameters());
     }
 
 }
